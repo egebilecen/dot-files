@@ -179,6 +179,25 @@ local function resolve_cscope_path(path)
     return path
 end
 
+-- cscope only looks for ./cscope.out in the process cwd, so find it in the
+-- nearest ancestor. realpath is needed because cscope derives the
+-- cscope.in.out / cscope.po.out names from the -f path, and those sit next
+-- to the real file, not next to a symlink.
+local function find_cscope_db()
+    local dir = vim.fn.getcwd()
+    while true do
+        local db = dir .. "/cscope.out"
+        if vim.fn.filereadable(db) == 1 then
+            return vim.uv.fs_realpath(db) or db
+        end
+        local parent = vim.fn.fnamemodify(dir, ":h")
+        if parent == dir then
+            return nil
+        end
+        dir = parent
+    end
+end
+
 local function cscope_picker(query_type, pattern)
     local pickers = require("telescope.pickers")
     local finders = require("telescope.finders")
@@ -191,7 +210,13 @@ local function cscope_picker(query_type, pattern)
         return
     end
 
-    local cmd = { "cscope", "-d", "-L", "-" .. query_type .. pattern }
+    local db = find_cscope_db()
+    if not db then
+        print("Cscope: no cscope.out found in cwd or any parent directory")
+        return
+    end
+
+    local cmd = { "cscope", "-d", "-f", db, "-L", "-" .. query_type .. pattern }
 
     set_cscope_searching(true)
 
